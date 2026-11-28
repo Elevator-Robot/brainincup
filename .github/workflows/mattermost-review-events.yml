@@ -1,0 +1,41 @@
+name: Mattermost PR review events
+run-name: >-
+  ${{ github.event_name == 'pull_request' && 'Validate Mattermost notifications' ||
+      format('mattermost-review:{0}:{1}:{2}:{3}', github.event_name, github.event.action,
+        github.event.pull_request.number, github.event.review.id || github.event.comment.id) }}
+
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/mattermost-*.yml
+      - scripts/notifications/**
+
+permissions: {}
+
+jobs:
+  relay:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Fork review runs cannot access repository secrets. Only numeric IDs and
+      # the event type/action travel in run-name; the trusted receiver fetches
+      # the actual PR/review from GitHub. No artifacts or PR code are executed.
+      - run: echo "Review event recorded for the trusted Mattermost notifier."
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/notifications
+      - run: python3 -m unittest discover -s scripts/notifications -p 'test_*.py' -v

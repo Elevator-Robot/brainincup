@@ -24,6 +24,8 @@
 
 ## Operational references
 
+- [GitHub notifications in Mattermost](github-notifications.md)
+
 [Deployment](DEPLOYMENT.md), [Bedrock access](chat-bedrock-access.md), and the
 [scripts README](../scripts/README.md) contain environment-specific procedures
 and historical observations. Inspect current source and use the AWS access
