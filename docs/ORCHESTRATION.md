@@ -144,6 +144,18 @@ automatically. Explicit activation submits `DICE_RESULT`; retries keep the
 selected number. The backend validates request identity, integer range, and
 expiration, then atomically records/clears the check with any awarded XP.
 
+The narrator receives the original action from the saved check and its resolved
+outcome, not the submission payload, request ID, roll arithmetic, or XP bookkeeping.
+It continues the scene through the observable consequence; mechanics remain in
+the interface. Before resolution it pauses at the uncertain moment without
+asking the player to repeat the action. This in-world narration rule applies to
+all gameplay events and narrator notes.
+
+An invalid, expired, or unmatched submission is a transport error, not a fictional
+event: it raises the existing error path without inference, rewards, or a committed
+turn. Checks currently expire after five minutes; a stale prompt requires a fresh
+action rather than a fabricated consequence.
+
 The shared renderer supports d4/d6/d8/d10/d12/d20/d100 requests; the current
 backend issues d20 ability checks. See the
 [dice renderer](../src/components/dice/README.md) for presentation contracts.

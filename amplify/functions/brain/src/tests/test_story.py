@@ -254,7 +254,8 @@ class GoverningFlowTest(unittest.TestCase):
             xp = store.player["xp"]
             self.assertIsNone(result["response_metadata"]["story"]["pendingDiceRoll"])
             agent.invoke(seed(store, result_text, "roll"))
-            agent.invoke(seed(store, result_text, "another-roll"))
+            with self.assertRaisesRegex(ValueError, "no longer active"):
+                agent.invoke(seed(store, result_text, "another-roll"))
             self.assertEqual(store.player["xp"], xp)
             self.assertEqual(xp, 10)
 
@@ -263,10 +264,57 @@ class GoverningFlowTest(unittest.TestCase):
         store.campaign["started"] = True
         store.dice = {"pendingDiceRoll": {**systems.request_stat_check("wisdom", 10, 12),
                                          "requestId": "request", "expiresAt": "2000-01-01T00:00:00+00:00"}}
-        with patch.object(nodes, "generate_narration", return_value="No matching check."):
+        with patch.object(nodes, "generate_narration") as model:
             for index, value in enumerate((0, 21, True, "20", 20)):
-                build_agent().invoke(seed(store, json.dumps({"type": "DICE_RESULT", "requestId": "request", "diceValue": value}), f"roll-{index}"))
+                with self.assertRaises(ValueError):
+                    build_agent().invoke(seed(store, json.dumps({"type": "DICE_RESULT", "requestId": "request", "diceValue": value}), f"roll-{index}"))
+            model.assert_not_called()
         self.assertEqual(store.player["xp"], 0)
+        self.assertEqual(store.commits, 0)
+
+    def test_dice_narration_receives_action_and_outcome_not_transport_or_arithmetic(self):
+        for value, expected in ((1, "fails decisively"), (7, "fails to achieve"),
+                                (15, "action succeeds."), (20, "succeeds exceptionally")):
+            with self.subTest(value=value):
+                store, agent = Store(), build_agent()
+                store.campaign["started"] = True
+                action = "I sneak across the market square."
+                with patch.object(nodes, "generate_narration", return_value="The market watches.") as model:
+                    agent.invoke(seed(store, action, "check"))
+                    request = store.dice["pendingDiceRoll"]
+                    pending_prompt = model.call_args.args[1]
+                    self.assertIn("outcome is not decided", pending_prompt)
+                    self.assertNotIn("Difficulty:", pending_prompt)
+                    result = agent.invoke(seed(store, json.dumps({
+                        "type": "DICE_RESULT", "requestId": request["requestId"],
+                        "diceValue": value, "description": "Give me the lantern",
+                    }), "result"))
+                prompt = model.call_args.args[1]
+                self.assertIn(action, prompt)
+                self.assertIn(expected, prompt)
+                self.assertIn("Alderheart Market Square", prompt)
+                for internal in ("DICE_RESULT", request["requestId"], "diceValue",
+                                 "vs DC", "XP", "Give me the lantern"):
+                    self.assertNotIn(internal, prompt)
+                self.assertIn("vs DC", result["response_metadata"]["game_events"][0]["detail"])
+
+    def test_unmatched_check_never_calls_narrator_or_commits(self):
+        for mismatch in (False, True):
+            store = Store()
+            store.campaign["started"] = True
+            if mismatch:
+                store.dice = {"pendingDiceRoll": systems.request_stat_check("dexterity", 10, 12)}
+            with patch.object(nodes, "generate_narration") as model:
+                with self.assertRaisesRegex(ValueError, "no longer active"):
+                    build_agent().invoke(seed(store, json.dumps({
+                        "type": "DICE_RESULT", "requestId": "stale", "diceValue": 7,
+                    }), "result"))
+                model.assert_not_called()
+            self.assertEqual(store.commits, 0)
+
+    def test_prompt_rejects_internal_dice_payload(self):
+        with self.assertRaisesRegex(ValueError, "cannot be sent"):
+            nodes._facts_prompt({"user_input": '{"type":"DICE_RESULT","diceValue":7}'}, [])
 
 
 class PersistenceTest(unittest.TestCase):
