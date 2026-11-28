@@ -1,0 +1,63 @@
+name: Mattermost notifications
+
+on:
+  pull_request_target:
+    types:
+      - opened
+      - edited
+      - reopened
+      - synchronize
+      - closed
+      - ready_for_review
+      - converted_to_draft
+      - assigned
+      - unassigned
+      - labeled
+      - unlabeled
+      - review_requested
+      - review_request_removed
+      - locked
+      - unlocked
+      - auto_merge_enabled
+      - auto_merge_disabled
+      - enqueued
+      - dequeued
+      - milestoned
+      - demilestoned
+  issue_comment:
+    types: [created, edited, deleted]
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Mattermost PR review events]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+          (github.event.workflow_run.event == 'pull_request_review' ||
+           github.event.workflow_run.event == 'pull_request_review_comment')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # This job has a webhook secret. Never check out a PR head or merge ref.
+      - name: Check out trusted notification code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/notifications
+      - name: Send detailed Mattermost notification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MATTERMOST_WEBHOOK_URL: ${{ secrets.BRAININCUP_MATTERMOST_WEBHOOK_URL }}
+        run: python3 scripts/notifications/mattermost.py
