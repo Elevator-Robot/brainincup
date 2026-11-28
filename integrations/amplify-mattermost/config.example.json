@@ -1,0 +1,13 @@
+{
+  "mattermost_origin": "https://mattermost.example.com",
+  "apps": [
+    {
+      "id": "dexample123",
+      "label": "Example App",
+      "branches": ["*"],
+      "sites": {
+        "main": "https://app.example.com"
+      }
+    }
+  ]
+}

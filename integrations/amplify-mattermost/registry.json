@@ -1,0 +1,14 @@
+{
+  "mattermost_origin": "https://bender.elevatorrobot.com",
+  "apps": [
+    {
+      "id": "d2gs3mdl439155",
+      "label": "Brain in Cup",
+      "branches": ["*"],
+      "sites": {
+        "main": "https://brainincup.com",
+        "deploy/feat/rpg-story-framework": "https://deploy-feat-rpg-story-framework.d2gs3mdl439155.amplifyapp.com"
+      }
+    }
+  ]
+}

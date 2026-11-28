@@ -25,6 +25,7 @@
 ## Operational references
 
 - [GitHub notifications in Mattermost](github-notifications.md)
+- [Amplify deployment reports in Mattermost](amplify-mattermost.md)
 
 [Deployment](DEPLOYMENT.md), [Bedrock access](chat-bedrock-access.md), and the
 [scripts README](../scripts/README.md) contain environment-specific procedures
