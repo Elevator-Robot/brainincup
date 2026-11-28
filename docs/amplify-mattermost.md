@@ -47,8 +47,10 @@ retains exhausted events in an encrypted dead-letter queue for up to 14 days.
 A timeout after Mattermost accepted a post can still produce a duplicate.
 Deployment delivery records expire after 90 days; logs retain 14 days.
 
-Presigned log/artifact URLs and webhook values are never included in posts or
-application logs. Log retrieval is anonymous, HTTPS-only, bounded to 64 KiB, and
+URLs embedded in external descriptions/error text are removed entirely; approved
+navigation links are constructed separately. Presigned log/artifact URLs and
+webhook values are never included in posts or application logs.
+Log retrieval is anonymous, HTTPS-only, bounded to 64 KiB, and
 does not follow redirects. Error filtering/redaction is best effort, not a way to
 make arbitrary secret-bearing build logs safe: build scripts must avoid printing
 credentials themselves.

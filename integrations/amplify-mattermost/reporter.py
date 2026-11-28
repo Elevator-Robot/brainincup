@@ -51,7 +51,9 @@ def redact(value):
     """Best-effort redaction before sharing bounded error context, never raw logs."""
     value = str(value or "")
     value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
-    value = re.sub(r"https?://[^\s<>\"']+", lambda m: m[0].split("?", 1)[0] + ("?[redacted]" if "?" in m[0] else ""), value)
+    # Credentials can live in userinfo, paths, or queries. Construct approved
+    # navigation links separately; never preserve URLs supplied in error text.
+    value = re.sub(r"https?://[^\s<>\"']+", "[URL redacted]", value, flags=re.I)
     value = re.sub(r"(?i)(bearer\s+)\S+", r"\1[redacted]", value)
     value = re.sub(r"(?i)(\b[\w.-]*(?:secret|password|passwd|token|api[_-]?key|credential)[\w.-]*[\"']?\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)", r"\1[redacted]", value)
     value = re.sub(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", "[redacted]", value)
@@ -84,8 +86,9 @@ def deployment_message(route, app, branch, job, account, observed_at, excerpt=""
                f"{urllib.parse.quote(branch_name, safe='')}/deployments/{job_id}")
     commit = summary.get("commitId", "")
     repository = app.get("repository", "").removesuffix(".git").rstrip("/")
+    github_repository = bool(re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository))
     commit_url = ""
-    if re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) and re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
+    if github_repository and re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
         commit_url = repository + "/commit/" + commit
     heading = f"{plain(route['label'], 100)} · {plain(branch_name, 120)} · deployment #{job_id} · {status}"
     stage = branch.get("stage", "unspecified")
@@ -113,6 +116,8 @@ def deployment_message(route, app, branch, job, account, observed_at, excerpt=""
     if excerpt:
         body += "\n\n**Failure context** (filtered, redacted excerpt):\n" + "\n".join("> " + plain(line, 400) for line in excerpt.splitlines()[-8:])
     links = [f"[Deployment details / full logs]({console})"]
+    if github_repository:
+        links.append(f"[Repository]({repository})")
     if commit_url:
         links.append(f"[Commit]({commit_url})")
     domain = app.get("defaultDomain", "")
@@ -126,7 +131,7 @@ def deployment_message(route, app, branch, job, account, observed_at, excerpt=""
     detail = (f"## {heading}\n\n{body}\n\n"
               f"**App:** {plain(app.get('name'))} (`{plain(app_id)}`)\n\n"
               f"**Account / region:** `{plain(account)}` / `{REGION}`\n\n"
-              f"**Repository:** {plain(repository)}\n\n"
+              f"**Repository:** {plain(repository.removeprefix('https://github.com/')) if github_repository else plain(repository)}\n\n"
               f"**Commit time:** {utc(summary.get('commitTime'))}\n\n"
               f"**Automatic builds:** {'enabled' if branch.get('enableAutoBuild') else 'disabled'}\n\n"
               f"**Pull-request preview:** {'enabled' if branch.get('enablePullRequestPreview') else 'disabled'}")

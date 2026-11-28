@@ -85,6 +85,7 @@ class RenderingTest(unittest.TestCase):
             "ERROR: API_KEY=hidden-value failed",
             "FATAL: Authorization: Bearer bearer-value",
             "Error downloading https://logs.example.com/file?X-Amz-Signature=signed-secret",
+            "Error calling https://user:url-password@service.example/hooks/path-secret",
             "ERROR: AWS access key AKIAABCDEFGHIJKLMNOP",
             "Error: github_pat_abcdef12345",
             "TS2345: invalid argument @channel",
@@ -93,7 +94,8 @@ class RenderingTest(unittest.TestCase):
         excerpt = reporter.error_excerpt(log)
         result = self.render(excerpt=excerpt)
         encoded = json.dumps(result, ensure_ascii=False)
-        for secret in ["hidden-value", "bearer-value", "signed-secret", "AKIAABCDEFGHIJKLMNOP", "github_pat_abcdef12345", "@channel"]:
+        for secret in ["hidden-value", "bearer-value", "signed-secret", "url-password", "path-secret",
+                       "AKIAABCDEFGHIJKLMNOP", "github_pat_abcdef12345", "@channel"]:
             self.assertNotIn(secret, encoded)
         self.assertIn("TS2345", encoded)
         self.assertIn("CloudFormationDeploymentError", encoded)
