@@ -195,6 +195,32 @@ def read_error_log(url):
         return ""
 
 
+def safe_sdk_error(error):
+    """Allowlist SDK diagnostic metadata; never log messages, URLs, or responses."""
+    response = getattr(error, "response", {})
+    if not isinstance(response, dict):
+        return {}
+    failure, metadata = response.get("Error", {}), response.get("ResponseMetadata", {})
+    if not isinstance(failure, dict) or not isinstance(metadata, dict):
+        return {}
+    result = {}
+    for key, value, pattern in [
+        ("operation", getattr(error, "operation_name", None), r"[A-Za-z][A-Za-z0-9]{0,63}"),
+        ("error_code", failure.get("Code"), r"[A-Za-z][A-Za-z0-9.]{0,79}"),
+        ("request_id", metadata.get("RequestId"), r"[A-Za-z0-9-]{1,128}"),
+    ]:
+        if isinstance(value, str) and re.fullmatch(pattern, value):
+            result[key] = value
+    message = failure.get("Message", "")
+    if isinstance(message, str):
+        match = re.search(
+            r"(?<![A-Za-z0-9/:])arn:aws:amplify:us-east-1:[0-9]{12}:apps/[a-z0-9]{1,20}"
+            r"(?:/[A-Za-z0-9/_*%.-]+)?", message)
+        if match:
+            result["resource_arn"] = match[0]
+    return result
+
+
 def conditional_failure(error):
     return getattr(error, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException"
 
@@ -330,12 +356,12 @@ class Reporter:
                             break
                         try:
                             delivered += self.report(app_id, name, job["jobId"]) == "delivered"
-                        except Exception:
+                        except Exception as error:
                             failed += 1
-                            print(json.dumps({"operation": "reconcile_job", "app": app_id, "job": job["jobId"], "result": "failed"}))
-            except Exception:
+                            print(json.dumps({"operation": "reconcile_job", **safe_sdk_error(error)}))
+            except Exception as error:
                 failed += 1
-                print(json.dumps({"operation": "reconcile_app", "app": app_id, "result": "failed"}))
+                print(json.dumps({"operation": "reconcile_app", **safe_sdk_error(error)}))
         if failed:
             raise RuntimeError("Some deployment notifications failed; retry scheduled")
         return {"delivered": delivered}
@@ -365,7 +391,9 @@ def handler(event, context):
             return {"ignored": "event type"}
         detail = event["detail"]
         return {"result": reporter.report(detail["appId"], detail["branchName"], detail["jobId"])}
-    except Exception:
+    except Exception as error:
         # SDK/network exceptions can contain presigned log URLs or secret values.
-        # Keep failure output useful without copying upstream response bodies.
+        diagnostic = safe_sdk_error(error)
+        if diagnostic:
+            print(json.dumps(diagnostic))
         raise RuntimeError("Amplify-to-Mattermost reporting failed; retry or inspect the dead-letter queue.") from None

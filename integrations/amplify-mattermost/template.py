@@ -87,8 +87,9 @@ def build(config):
                 "Policies": [{
                     "PolicyName": "ReportConfiguredAmplifyApps",
                     "PolicyDocument": {"Version": "2012-10-17", "Statement": [
-                        {"Effect": "Allow", "Action": ["amplify:GetApp", "amplify:ListBranches"], "Resource": app_arns},
-                        {"Effect": "Allow", "Action": ["amplify:GetBranch", "amplify:ListJobs"], "Resource": branch_arns},
+                        {"Effect": "Allow", "Action": "amplify:GetApp", "Resource": app_arns},
+                        # ListBranches authorizes the app's /branches/* collection at runtime.
+                        {"Effect": "Allow", "Action": ["amplify:GetBranch", "amplify:ListBranches", "amplify:ListJobs"], "Resource": branch_arns},
                         {"Effect": "Allow", "Action": "amplify:GetJob", "Resource": job_arns},
                         {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": secret_refs},
                         {"Effect": "Allow", "Action": "dynamodb:UpdateItem", "Resource": get_arn("DeliveryTable")},

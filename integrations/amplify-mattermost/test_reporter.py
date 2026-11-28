@@ -198,6 +198,32 @@ class ReporterTest(unittest.TestCase):
         self.deliver.assert_called_once()
 
 
+class DiagnosticsTest(unittest.TestCase):
+    def test_sdk_diagnostics_allowlist_metadata_and_resource_not_message(self):
+        error = RuntimeError("must not print exception text")
+        error.operation_name = "ListBranches"
+        arn = "arn:aws:amplify:us-east-1:123456789012:apps/dexample123/branches"
+        error.response = {
+            "Error": {"Code": "AccessDeniedException", "Message":
+                      "not authorized on resource: " + arn +
+                      " URL https://user:password@example.com/hooks/private?token=secret"},
+            "ResponseMetadata": {"RequestId": "a123-456", "HTTPHeaders": {"authorization": "secret"}},
+        }
+        self.assertEqual(reporter.safe_sdk_error(error), {
+            "operation": "ListBranches", "error_code": "AccessDeniedException",
+            "request_id": "a123-456", "resource_arn": arn,
+        })
+
+    def test_untrusted_or_non_sdk_error_fields_are_not_logged(self):
+        error = RuntimeError("https://user:password@example.com/private")
+        self.assertEqual(reporter.safe_sdk_error(error), {})
+        error.operation_name = "https://example.com/operation-secret"
+        error.response = {"Error": {"Code": "https://example.com/code-secret",
+                                   "Message": "https://example.com/private"},
+                          "ResponseMetadata": {"RequestId": "invalid secret value"}}
+        self.assertEqual(reporter.safe_sdk_error(error), {})
+
+
 class LedgerTest(unittest.TestCase):
     def test_conditional_collision_is_not_a_failure_and_access_errors_are(self):
         client = Mock()
@@ -269,6 +295,14 @@ class TemplateTest(unittest.TestCase):
         for forbidden in ["amplify:StartJob", "amplify:StopJob", "amplify:UpdateApp", "secretsmanager:PutSecretValue"]:
             self.assertNotIn(forbidden, actions)
         self.assertEqual(first["Parameters"]["Enabled"]["Default"], "false")
+
+    def test_list_branches_uses_the_app_scoped_runtime_collection_resource(self):
+        resources = template.build(self.config)["Resources"]
+        statements = resources["ReporterRole"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+        permission = next(s for s in statements if "amplify:ListBranches" in s["Action"])
+        self.assertEqual(permission["Resource"], [{"Fn::Sub":
+            "arn:${AWS::Partition}:amplify:us-east-1:${AWS::AccountId}:apps/dexample123/branches/*"}])
+        self.assertNotIn("amplify:GetApp", permission["Action"])
 
     def test_invalid_routes_are_rejected_and_generated_source_compiles(self):
         compiled = template.build(self.config)
