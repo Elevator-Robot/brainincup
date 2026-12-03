@@ -26,6 +26,7 @@
 
 - [GitHub notifications in Mattermost](github-notifications.md)
 - [Amplify deployment reports in Mattermost](amplify-mattermost.md)
+- [Additional Amplify reporter project installations](amplify-mattermost-projects.md)
 
 [Deployment](DEPLOYMENT.md), [Bedrock access](chat-bedrock-access.md), and the
 [scripts README](../scripts/README.md) contain environment-specific procedures

@@ -59,6 +59,8 @@ credentials themselves.
 
 `integrations/amplify-mattermost/registry.json` records the configured app routes.
 For another installation, start with `config.example.json` in the same directory.
+Separate-account project registries and their deployment record are documented in
+[project installations](amplify-mattermost-projects.md).
 The registry contains metadata only:
 
 - `mattermost_origin`: the HTTPS Mattermost server.
