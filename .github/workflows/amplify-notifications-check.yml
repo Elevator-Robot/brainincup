@@ -1,0 +1,38 @@
+name: Amplify notification checks
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/amplify-notifications-check.yml
+      - integrations/amplify-mattermost/**
+      - docs/amplify-mattermost.md
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/amplify-notifications-check.yml
+      - integrations/amplify-mattermost/**
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_CONFIG_FILE: /dev/null
+      AWS_SHARED_CREDENTIALS_FILE: /dev/null
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: integrations/amplify-mattermost
+      - name: Test formatting, routing, delivery, and templates offline
+        run: python3 -m unittest discover -s integrations/amplify-mattermost -p 'test_*.py' -v
+      - name: Validate CloudFormation without account access
+        run: |
+          python3 -m venv "$RUNNER_TEMP/amplify-notification-check"
+          "$RUNNER_TEMP/amplify-notification-check/bin/pip" install --disable-pip-version-check cfn-lint==1.61.0
+          python3 integrations/amplify-mattermost/template.py integrations/amplify-mattermost/registry.json > /tmp/amplify-mattermost.json
+          "$RUNNER_TEMP/amplify-notification-check/bin/cfn-lint" --template /tmp/amplify-mattermost.json --regions us-east-1

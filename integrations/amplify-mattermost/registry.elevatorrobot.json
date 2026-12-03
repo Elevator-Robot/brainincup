@@ -1,0 +1,15 @@
+{
+  "mattermost_origin": "https://bender.elevatorrobot.com",
+  "apps": [
+    {
+      "id": "d34psddjw0xqdu",
+      "label": "Elevator Robot",
+      "branches": [
+        "*"
+      ],
+      "sites": {
+        "main": "https://elevatorrobot.com"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "mattermost_origin": "https://bender.elevatorrobot.com",
+  "apps": [
+    {
+      "id": "d230098t91lnqf",
+      "label": "Arcane Kitchen",
+      "branches": [
+        "*"
+      ],
+      "sites": {
+        "main": "https://arcane.kitchen"
+      }
+    }
+  ]
+}
