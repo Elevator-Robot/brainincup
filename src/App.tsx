@@ -225,7 +225,7 @@ function App({ routeConversationId, routeMode, onRouteChange }: AppRouteProps = 
     if (typeof window === 'undefined') return null;
     return localStorage.getItem('lastActiveConversationId');
   });
-  const chatVoice = useChatVoice(conversationId, messages);
+  const chatVoice = useChatVoice(conversationId, messages, userAttributes?.sub);
   const visibleConversationRef = useRef(conversationId);
   visibleConversationRef.current = conversationId;
   const [storedPersonalityMode, setStoredPersonalityMode] = useState<'brain' | 'game_master'>(() => {
@@ -1955,7 +1955,7 @@ function App({ routeConversationId, routeMode, onRouteChange }: AppRouteProps = 
     setIsClearingBrainChat(true);
     setIsOptionsMenuOpen(false);
     activeStreamRef.current?.abort();
-    chatVoice.stop();
+    chatVoice.clear();
     setMessages(previous => previous.map(message => message.isTyping
       ? { ...message, isTyping: false, streamError: 'Reply interrupted while clearing chat.' }
       : message));
@@ -1988,6 +1988,7 @@ function App({ routeConversationId, routeMode, onRouteChange }: AppRouteProps = 
 
 
   const handleSignOut = async () => {
+    chatVoice.clear();
     try {
       await signOut();
       window.location.reload();
@@ -2012,6 +2013,7 @@ function App({ routeConversationId, routeMode, onRouteChange }: AppRouteProps = 
           throw new Error(result.errors[0]?.message ?? 'Failed to delete account.');
         }
       }
+      chatVoice.clear();
       clearLocalAccountData();
       await signOut();
       window.location.reload();

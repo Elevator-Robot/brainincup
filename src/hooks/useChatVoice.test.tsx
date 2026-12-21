@@ -165,3 +165,64 @@ it('clearing playback discards queued replies without replaying them', async () 
   expect(result.current.status).toBe('idle');
   expect(generate).toHaveBeenCalledTimes(1);
 });
+
+it('replays every chunk with its original audio and timing without another synthesis request', async () => {
+  const selected = reply('A'.repeat(900) + 'B', { messageId: 'long' });
+  const first = { blob: new Blob(['first']), alignment: null };
+  const last = { blob: new Blob(['last']), alignment: { characters: ['B'], startTimes: [0], endTimes: [.2] } };
+  generate.mockResolvedValueOnce(first).mockResolvedValueOnce(last);
+  const { result } = renderHook(() => useChatVoice('brain', [selected], 'account'));
+  for (let replay = 0; replay < 2; replay++) {
+    act(() => result.current.listen(selected.content, selected));
+    await waitFor(() => expect(result.current.playback?.offset).toBe(0));
+    await waitFor(() => expect(result.current.status).toBe('playing'));
+    act(() => { FakeAudio.instances[0].dispatchEvent(new Event('ended')); });
+    await waitFor(() => expect(result.current.playback).toMatchObject({ message: selected, offset: 900, alignment: last.alignment }));
+    await waitFor(() => expect(result.current.status).toBe('playing'));
+    act(() => { FakeAudio.instances[0].dispatchEvent(new Event('ended')); });
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+  }
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(URL.createObjectURL).mock.calls).toEqual([[first.blob], [last.blob], [first.blob], [last.blob]]);
+  expect(result.current.enabled).toBe(false);
+});
+
+it('isolates clips by conversation and account and drops them on chat clear', async () => {
+  const selected = reply('Same wording', { messageId: 'same' });
+  const { result, rerender } = renderHook(({ id, account }) => useChatVoice(id, [selected], account),
+    { initialProps: { id: 'brain', account: 'first' } });
+  async function listen(expectCalls: number, message = selected) {
+    act(() => result.current.listen(message.content, message));
+    await waitFor(() => expect(result.current.status).toBe('playing'));
+    expect(generate).toHaveBeenCalledTimes(expectCalls);
+    act(() => { FakeAudio.instances[0].dispatchEvent(new Event('ended')); });
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+  }
+  await listen(1);
+  rerender({ id: 'gm', account: 'first' });
+  await listen(2);
+  rerender({ id: 'brain', account: 'first' });
+  await listen(2);
+  await listen(3, { ...selected, content: 'Edited wording' });
+  rerender({ id: 'brain', account: 'second' });
+  await listen(4);
+  act(() => result.current.clear());
+  await listen(5);
+});
+
+it('does not cache a rejected synthesis or a response that arrives after cancellation', async () => {
+  let resolve!: (clip: GeneratedSpeech) => void;
+  generate.mockRejectedValueOnce(new Error('Provider unavailable'));
+  generate.mockImplementationOnce(() => new Promise<GeneratedSpeech>(done => { resolve = done; }));
+  const { result } = renderHook(() => useChatVoice('brain', [], 'account'));
+  act(() => result.current.listen('Try again'));
+  await waitFor(() => expect(result.current.error).toBe('Provider unavailable'));
+  act(() => result.current.listen('Try again'));
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+  act(() => result.current.stop());
+  await act(async () => { resolve({ blob: new Blob(['late']), alignment: null }); });
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  act(() => result.current.listen('Try again'));
+  await waitFor(() => expect(result.current.status).toBe('playing'));
+  expect(generate).toHaveBeenCalledTimes(3);
+});

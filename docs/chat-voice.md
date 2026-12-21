@@ -20,8 +20,12 @@ Already submitted provider requests may still consume credits; muting prevents
 their late audio from playing and stops subsequent chunks. Failures mute voice
 with a visible error without interfering with text chat. No browser speech-synthesis
 fallback substitutes a different voice. Long replies are narrated in sequential
-chunks, with markdown removed. Audio is kept only for current playback, not saved
-in local storage, the service-worker cache, or conversation records.
+chunks, with markdown removed. Completed audio chunks and their timing are reused on replay within the signed-in
+workspace. The bounded in-memory cache keeps up to 48 chunks or 8 MiB of audio,
+whichever limit is reached first, and evicts least-recently-used chunks. Clearing
+chat, signing out, changing accounts, or leaving the workspace clears the cache.
+Audio is never saved to browser storage, the service-worker cache, or conversation
+records.
 
 ## Text/audio synchronization
 

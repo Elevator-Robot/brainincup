@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Message } from '../components/MessageBubble';
 import { generateChatSpeech } from '../api/chatVoice';
 import { speechChunks, spokenText } from '../utils/chatSpeech';
 import type { SpeechPlayback } from '../chat/speech';
+import { createVoiceReplayCache } from '../utils/voiceReplayCache';
 
 type VoiceStatus = 'idle' | 'loading' | 'playing' | 'paused';
 const messageKey = (message: Message, index: number) => message.messageId ?? `${index}:${message.content}`;
@@ -16,7 +17,9 @@ const visibleMessages = (messages: Message[]) => {
 // This is a silent one-sample WAV; no provider call is made to unlock playback.
 const SILENCE = 'data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEARKwAAESsAAABAAgAZGF0YQEAAACA';
 
-export function useChatVoice(conversationId: string | null | undefined, messages: Message[]) {
+export function useChatVoice(conversationId: string | null | undefined, messages: Message[], accountId?: string) {
+  const cache = useMemo(() => accountId ? createVoiceReplayCache() : null, [accountId]);
+  useEffect(() => () => cache?.clear(), [cache]);
   // Deliberately session-only: every fresh page starts silent.
   const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState<VoiceStatus>('idle');
@@ -43,6 +46,11 @@ export function useChatVoice(conversationId: string | null | undefined, messages
     setPlayback(null);
   }, []);
 
+  const clear = useCallback(() => {
+    stop();
+    cache?.clear();
+  }, [cache, stop]);
+
   const enqueue = useCallback((content: string, explicitListen = false, message?: Message) => {
     if (!enabledRef.current && !explicitListen) return;
     const text = spokenText(content);
@@ -56,11 +64,18 @@ export function useChatVoice(conversationId: string | null | undefined, messages
         let offset = 0;
         for (const chunk of speechChunks(text)) {
           signal.throwIfAborted();
-          setStatus('loading');
           const start = text.indexOf(chunk, offset);
-          setPlayback({ message, audio, text, offset: start, alignment: null, signal });
-          const clip = await generateChatSpeech(chunk, signal);
-          signal.throwIfAborted();
+          const key = cache && conversationId
+            ? JSON.stringify([conversationId, message?.messageId ?? null, start, chunk])
+            : null;
+          let clip = key ? cache?.get(key) : undefined;
+          if (!clip) {
+            setStatus('loading');
+            setPlayback({ message, audio, text, offset: start, alignment: null, signal });
+            clip = await generateChatSpeech(chunk, signal);
+            signal.throwIfAborted();
+            if (key) cache?.set(key, clip);
+          }
           setPlayback({ message, audio, text, offset: start, alignment: clip.alignment, signal });
           const url = URL.createObjectURL(clip.blob);
           currentUrl.current = url;
@@ -76,7 +91,11 @@ export function useChatVoice(conversationId: string | null | undefined, messages
                 signal.removeEventListener('abort', aborted);
               };
               const ended = () => { cleanup(); resolve(); };
-              const failed = () => { cleanup(); reject(new Error('Audio playback failed.')); };
+              const failed = () => {
+                if (key) cache?.remove(key);
+                cleanup();
+                reject(new Error('Audio playback failed.'));
+              };
               const aborted = () => { cleanup(); reject(new DOMException('Stopped', 'AbortError')); };
               const playing = () => { if (!signal.aborted) setStatus('playing'); };
               const paused = () => { if (!signal.aborted) setStatus('paused'); };
@@ -111,7 +130,7 @@ export function useChatVoice(conversationId: string | null | undefined, messages
         if (!signal.aborted) { setStatus('idle'); setPlayback(null); }
       }
     });
-  }, [stop]);
+  }, [cache, conversationId, stop]);
 
   const listen = useCallback((content: string, message?: Message) => {
     stop();
@@ -146,7 +165,7 @@ export function useChatVoice(conversationId: string | null | undefined, messages
     messagesRef.current.forEach((message, index) => { if (readable(message)) seen.current.add(messageKey(message, index)); });
     stop();
     return stop;
-  }, [conversationId, stop]);
+  }, [accountId, conversationId, stop]);
 
   useEffect(() => {
     // Match MessageList: narration behind a rolling die is not revealed yet.
@@ -161,5 +180,5 @@ export function useChatVoice(conversationId: string | null | undefined, messages
     });
   }, [messages, enqueue]);
 
-  return { enabled, status, error, playback, toggle, listen, stop };
+  return { enabled, status, error, playback, toggle, listen, stop, clear };
 }
