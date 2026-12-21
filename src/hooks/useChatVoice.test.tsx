@@ -27,17 +27,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('starts muted and never generates speech for arrivals while muted', () => {
-  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages), { initialProps: { messages: [] as Message[] } });
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'), { initialProps: { messages: [] as Message[] } });
   rerender({ messages: [reply('Hello there.')] });
   expect(result.current.enabled).toBe(false);
   expect(generate).not.toHaveBeenCalled();
 });
 
 it('unmute reads only the latest completed reply, strips markdown, and mute stops playback', async () => {
-  const { result } = renderHook(() => useChatVoice('brain', [reply('Older reply'), reply('Hello **friend**.')]));
+  const { result } = renderHook(() => useChatVoice('brain', [reply('Older reply'), reply('Hello **friend**.')], 'brain'));
   act(() => result.current.toggle());
   await waitFor(() => expect(result.current.status).toBe('playing'));
-  expect(generate).toHaveBeenCalledExactlyOnceWith('Hello friend.', expect.any(AbortSignal));
+  expect(generate).toHaveBeenCalledExactlyOnceWith('Hello friend.', 'brain', expect.any(AbortSignal));
   act(() => result.current.toggle());
   expect(result.current.enabled).toBe(false);
   expect(result.current.status).toBe('idle');
@@ -46,18 +46,18 @@ it('unmute reads only the latest completed reply, strips markdown, and mute stop
 });
 
 it('speaks completed streamed replies once and does not narrate reasoning or user text', async () => {
-  const { result, rerender } = renderHook(({ messages }) => useChatVoice('gm', messages), { initialProps: { messages: [] as Message[] } });
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('gm', messages, 'game_master'), { initialProps: { messages: [] as Message[] } });
   act(() => result.current.toggle());
   rerender({ messages: [{ role: 'user', content: 'My action' }, reply('A door', { isTyping: true, reasoning: 'Secret plan' })] });
   expect(generate).not.toHaveBeenCalled();
   rerender({ messages: [{ role: 'user', content: 'My action' }, reply('A door opens.', { messageId: 'r1', reasoning: 'Secret plan' })] });
   await waitFor(() => expect(result.current.status).toBe('playing'));
   rerender({ messages: [{ role: 'user', content: 'My action' }, reply('A door opens.', { messageId: 'r1', sensations: ['hidden'] })] });
-  expect(generate).toHaveBeenCalledExactlyOnceWith('A door opens.', expect.any(AbortSignal));
+  expect(generate).toHaveBeenCalledExactlyOnceWith('A door opens.', 'game_master', expect.any(AbortSignal));
 });
 
 it('does not autoplay hydrated history and stops when changing conversations', async () => {
-  const { result, rerender } = renderHook(({ id, messages }) => useChatVoice(id, messages), { initialProps: { id: 'brain', messages: [] as Message[] } });
+  const { result, rerender } = renderHook(({ id, messages }) => useChatVoice(id, messages, 'brain'), { initialProps: { id: 'brain', messages: [] as Message[] } });
   act(() => result.current.toggle());
   rerender({ id: 'brain', messages: [reply('History', { populateOnMount: false })] });
   expect(generate).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ it('does not autoplay hydrated history and stops when changing conversations', a
 it('ignores a late generation after mute and makes no subsequent chunk requests', async () => {
   let resolve!: (value: GeneratedSpeech) => void;
   generate.mockImplementationOnce(() => new Promise<GeneratedSpeech>(done => { resolve = done; }));
-  const { result } = renderHook(() => useChatVoice('brain', []));
+  const { result } = renderHook(() => useChatVoice('brain', [], 'brain'));
   act(() => result.current.toggle());
   act(() => result.current.listen('A'.repeat(1800)));
   await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
@@ -82,7 +82,7 @@ it('ignores a late generation after mute and makes no subsequent chunk requests'
 });
 
 it('Listen reads every chunk while muted without enabling narration of subsequent replies', async () => {
-  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages), { initialProps: { messages: [] as Message[] } });
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'), { initialProps: { messages: [] as Message[] } });
   act(() => result.current.listen('A'.repeat(1800)));
   await waitFor(() => expect(result.current.status).toBe('playing'));
   expect(result.current.enabled).toBe(false);
@@ -100,7 +100,7 @@ it('Listen reads every chunk while muted without enabling narration of subsequen
 });
 
 it('Listen also preserves an explicitly unmuted preference after playback', async () => {
-  const { result } = renderHook(() => useChatVoice('brain', []));
+  const { result } = renderHook(() => useChatVoice('brain', [], 'brain'));
   act(() => result.current.toggle());
   act(() => result.current.listen('A chosen reply.'));
   await waitFor(() => expect(result.current.status).toBe('playing'));
@@ -113,7 +113,7 @@ it('binds timing to the exact chosen message and clears it when stopped', async 
   const selected = reply('Hi', { messageId: 'selected' });
   const alignment = { characters: ['H', 'i'], startTimes: [0, .1], endTimes: [.1, .2] };
   generate.mockResolvedValueOnce({ blob: new Blob(['audio']), alignment });
-  const { result } = renderHook(() => useChatVoice('brain', [selected]));
+  const { result } = renderHook(() => useChatVoice('brain', [selected], 'brain'));
   act(() => result.current.listen(selected.content, selected));
   await waitFor(() => expect(result.current.status).toBe('playing'));
   expect(result.current.playback).toMatchObject({ message: selected, text: 'Hi', offset: 0, alignment });
@@ -123,7 +123,7 @@ it('binds timing to the exact chosen message and clears it when stopped', async 
 });
 
 it('mirrors actual pause and buffering events without changing the automatic mute preference', async () => {
-  const { result } = renderHook(() => useChatVoice('brain', []));
+  const { result } = renderHook(() => useChatVoice('brain', [], 'brain'));
   act(() => result.current.listen('A chosen reply.'));
   await waitFor(() => expect(result.current.status).toBe('playing'));
   act(() => { FakeAudio.instances[0].dispatchEvent(new Event('pause')); });
@@ -136,7 +136,7 @@ it('mirrors actual pause and buffering events without changing the automatic mut
 
 it('surfaces provider failures, returns to muted, and does not interrupt text chat', async () => {
   generate.mockRejectedValueOnce(new Error('Voice unavailable'));
-  const { result } = renderHook(() => useChatVoice('brain', []));
+  const { result } = renderHook(() => useChatVoice('brain', [], 'brain'));
   act(() => result.current.listen('Hello'));
   await waitFor(() => expect(result.current.error).toBe('Voice unavailable'));
   expect(result.current.enabled).toBe(false);
@@ -144,7 +144,7 @@ it('surfaces provider failures, returns to muted, and does not interrupt text ch
 });
 
 it('queues replies in order and does not replay duplicate subscription arrivals', async () => {
-  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages), { initialProps: { messages: [] as Message[] } });
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'), { initialProps: { messages: [] as Message[] } });
   act(() => result.current.toggle());
   rerender({ messages: [reply('First reply', { messageId: 'one' })] });
   await waitFor(() => expect(result.current.status).toBe('playing'));
@@ -156,7 +156,7 @@ it('queues replies in order and does not replay duplicate subscription arrivals'
 });
 
 it('clearing playback discards queued replies without replaying them', async () => {
-  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages), { initialProps: { messages: [] as Message[] } });
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'), { initialProps: { messages: [] as Message[] } });
   act(() => result.current.toggle());
   rerender({ messages: [reply('First reply', { messageId: 'one' }), reply('Queued reply', { messageId: 'two' })] });
   await waitFor(() => expect(result.current.status).toBe('playing'));
@@ -171,7 +171,7 @@ it('replays every chunk with its original audio and timing without another synth
   const first = { blob: new Blob(['first']), alignment: null };
   const last = { blob: new Blob(['last']), alignment: { characters: ['B'], startTimes: [0], endTimes: [.2] } };
   generate.mockResolvedValueOnce(first).mockResolvedValueOnce(last);
-  const { result } = renderHook(() => useChatVoice('brain', [selected], 'account'));
+  const { result } = renderHook(() => useChatVoice('brain', [selected], 'brain', 'account'));
   for (let replay = 0; replay < 2; replay++) {
     act(() => result.current.listen(selected.content, selected));
     await waitFor(() => expect(result.current.playback?.offset).toBe(0));
@@ -189,7 +189,7 @@ it('replays every chunk with its original audio and timing without another synth
 
 it('isolates clips by conversation and account and drops them on chat clear', async () => {
   const selected = reply('Same wording', { messageId: 'same' });
-  const { result, rerender } = renderHook(({ id, account }) => useChatVoice(id, [selected], account),
+  const { result, rerender } = renderHook(({ id, account }) => useChatVoice(id, [selected], 'brain', account),
     { initialProps: { id: 'brain', account: 'first' } });
   async function listen(expectCalls: number, message = selected) {
     act(() => result.current.listen(message.content, message));
@@ -214,7 +214,7 @@ it('does not cache a rejected synthesis or a response that arrives after cancell
   let resolve!: (clip: GeneratedSpeech) => void;
   generate.mockRejectedValueOnce(new Error('Provider unavailable'));
   generate.mockImplementationOnce(() => new Promise<GeneratedSpeech>(done => { resolve = done; }));
-  const { result } = renderHook(() => useChatVoice('brain', [], 'account'));
+  const { result } = renderHook(() => useChatVoice('brain', [], 'brain', 'account'));
   act(() => result.current.listen('Try again'));
   await waitFor(() => expect(result.current.error).toBe('Provider unavailable'));
   act(() => result.current.listen('Try again'));
@@ -225,4 +225,30 @@ it('does not cache a rejected synthesis or a response that arrives after cancell
   act(() => result.current.listen('Try again'));
   await waitFor(() => expect(result.current.status).toBe('playing'));
   expect(generate).toHaveBeenCalledTimes(3);
+});
+
+it('cancels playback and isolates cached audio when the same conversation changes mode', async () => {
+  const selected = reply('Same wording', { messageId: 'same' });
+  const brain = { blob: new Blob(['brain']), alignment: null };
+  const gm = { blob: new Blob(['gm']), alignment: null };
+  generate.mockResolvedValueOnce(brain).mockResolvedValueOnce(gm);
+  const { result, rerender } = renderHook(
+    ({ mode }: { mode: 'brain' | 'game_master' }) => useChatVoice('same-chat', [selected], mode, 'account'),
+    { initialProps: { mode: 'brain' } },
+  );
+  const listen = () => act(() => result.current.listen(selected.content, selected));
+  listen();
+  await waitFor(() => expect(result.current.status).toBe('playing'));
+  const previousSignal = generate.mock.calls[0][2] as AbortSignal;
+  rerender({ mode: 'game_master' });
+  expect(previousSignal.aborted).toBe(true);
+  expect(result.current.playback).toBeNull();
+  listen();
+  await waitFor(() => expect(result.current.status).toBe('playing'));
+  expect(generate).toHaveBeenNthCalledWith(2, 'Same wording', 'game_master', expect.any(AbortSignal));
+  rerender({ mode: 'brain' });
+  listen();
+  await waitFor(() => expect(result.current.status).toBe('playing'));
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(URL.createObjectURL).mock.calls).toEqual([[brain.blob], [gm.blob], [brain.blob]]);
 });

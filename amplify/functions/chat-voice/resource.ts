@@ -6,7 +6,7 @@ export const chatVoice = defineFunction({
   timeoutSeconds: 30,
   environment: {
     ELEVENLABS_API_KEY: secret('ELEVENLABS_API_KEY'),
-    // Brain's provider voice ID is independent of its label in ElevenLabs.
-    ELEVENLABS_VOICE_ID: process.env.ELEVENLABS_VOICE_ID ?? '',
+    ELEVENLABS_VOICE_ID_BRAIN: process.env.ELEVENLABS_VOICE_ID_BRAIN ?? '',
+    ELEVENLABS_VOICE_ID_GM: process.env.ELEVENLABS_VOICE_ID_GM ?? '',
   },
 });

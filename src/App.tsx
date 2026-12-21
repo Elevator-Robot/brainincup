@@ -225,7 +225,6 @@ function App({ routeConversationId, routeMode, onRouteChange }: AppRouteProps = 
     if (typeof window === 'undefined') return null;
     return localStorage.getItem('lastActiveConversationId');
   });
-  const chatVoice = useChatVoice(conversationId, messages, userAttributes?.sub);
   const visibleConversationRef = useRef(conversationId);
   visibleConversationRef.current = conversationId;
   const [storedPersonalityMode, setStoredPersonalityMode] = useState<'brain' | 'game_master'>(() => {
@@ -358,6 +357,7 @@ function App({ routeConversationId, routeMode, onRouteChange }: AppRouteProps = 
     // Other loaded conversations are adventures.
     return 'game_master';
   }, [conversationId, brainConversationId, storedPersonalityMode]);
+  const chatVoice = useChatVoice(conversationId, messages, effectivePersonality, userAttributes?.sub);
   const setPersonalityMode = (mode: PersonalityModeId) => {
     setStoredPersonalityMode(mode);
     localStorage.setItem('lastPersonalityMode', mode);

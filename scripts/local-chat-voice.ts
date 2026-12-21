@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isSpeechMode } from '../shared/chatSpeech';
 import { createVoiceService, type VoiceConfig } from '../amplify/functions/chat-voice/service';
 
 export function createLocalVoiceMiddleware(config: VoiceConfig) {
@@ -43,20 +44,21 @@ export function createLocalVoiceMiddleware(config: VoiceConfig) {
         if (length > 8000) { fail(413, 'Speech request is too large.'); return; }
         chunks.push(Buffer.from(chunk));
       }
-      let body: { text?: unknown };
+      let body: { text?: unknown; mode?: unknown };
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { fail(400, 'Speech requires valid JSON.'); return; }
       if (!body || typeof body.text !== 'string' || !body.text.trim() || body.text.trim().length > 1000) {
         fail(400, 'Speech requires 1–1000 characters.'); return;
       }
+      if (!isSpeechMode(body.mode)) { fail(400, 'Invalid speech mode.'); return; }
       recent.push(Date.now());
-      const packet = await synthesize(body.text, controller.signal);
+      const packet = await synthesize(body.text, body.mode, controller.signal);
       if (controller.signal.aborted) return;
       const encoded = JSON.stringify(packet);
       response.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(encoded) });
       response.end(encoded);
     } catch {
-      if (!controller.signal.aborted && !response.headersSent) fail(502, 'Brain’s voice is unavailable. Check the voice ID, key’s TTS permissions, and credit balance.');
+      if (!controller.signal.aborted && !response.headersSent) fail(502, 'Voice is unavailable. Check the mode’s voice ID, key’s TTS permissions, and credit balance.');
     } finally {
       response.removeListener('close', abort);
       busy = false;

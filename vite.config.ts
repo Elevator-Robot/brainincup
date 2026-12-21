@@ -28,7 +28,10 @@ export default defineConfig({
         const env = loadEnv(server.config.mode, server.config.envDir, 'ELEVENLABS_');
         server.middlewares.use('/__local/chat-voice', createLocalVoiceMiddleware({
           apiKey: process.env.ELEVENLABS_API_KEY || env.ELEVENLABS_API_KEY || '',
-          voiceId: process.env.ELEVENLABS_VOICE_ID || env.ELEVENLABS_VOICE_ID,
+          voiceIds: {
+            brain: process.env.ELEVENLABS_VOICE_ID_BRAIN || env.ELEVENLABS_VOICE_ID_BRAIN,
+            game_master: process.env.ELEVENLABS_VOICE_ID_GM || env.ELEVENLABS_VOICE_ID_GM,
+          },
         }));
       },
     },

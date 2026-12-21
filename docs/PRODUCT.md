@@ -33,7 +33,7 @@ stored-data compatibility rather than renaming them for vocabulary alone.
 ## Intended experience
 
 - **Continuity of identity.** Brain stays recognizable through role changes,
-  chat presentation, and voice. A role can have a distinct tone and mechanics.
+  and chat presentation. A role can have a distinct speaking voice, tone, and mechanics.
 - **Brain-led entry.** Successful sign-in brings users to their own Brain
   conversation. From that home, they can explore modes and resume sessions.
 - **Presence.** Atmosphere, movement, tactile interaction, and optional speech

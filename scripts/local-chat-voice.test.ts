@@ -13,13 +13,13 @@ afterEach(async () => {
 });
 
 async function start(apiKey = 'test-key') {
-  server = createServer(createLocalVoiceMiddleware({ apiKey, voiceId: 'brain-test' }));
+  server = createServer(createLocalVoiceMiddleware({ apiKey, voiceIds: { brain: 'brain-test', game_master: 'gm-test' } }));
   await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
-const options = (origin: string) => ({
+const options = (origin: string, mode = 'brain') => ({
   method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Brain-Voice': 'local' },
-  body: JSON.stringify({ text: 'Hello from Brain.' }),
+  body: JSON.stringify({ text: 'Hello from Brain.', mode }),
 });
 
 it('returns uncached audio for a same-origin loopback request without exposing the key', async () => {
@@ -31,7 +31,11 @@ it('returns uncached audio for a same-origin loopback request without exposing t
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(await response.json()).toEqual({ audio: 'AQID', contentType: 'audio/mpeg', alignment: null });
   expect(provider).toHaveBeenCalledOnce();
-  expect(provider.mock.calls[0]).toBeDefined();
+  expect(provider.mock.calls[0]).toEqual([expect.stringContaining('/brain-test/with-timestamps'), expect.anything()]);
+  expect((await realFetch(origin, options(origin, 'game_master'))).status).toBe(200);
+  expect(provider.mock.calls[1]).toEqual([expect.stringContaining('/gm-test/with-timestamps'), expect.anything()]);
+  expect((await realFetch(origin, options(origin, 'arbitrary-id'))).status).toBe(400);
+  expect(provider).toHaveBeenCalledTimes(2);
 });
 
 it('rejects foreign origins, tunneled hosts, missing request markers, and preflights before synthesis', async () => {
@@ -55,7 +59,7 @@ it('rejects malformed, oversized, and empty text without contacting the provider
   const provider = vi.fn();
   vi.stubGlobal('fetch', provider);
   const origin = await start();
-  for (const body of ['{', 'null', '{}', JSON.stringify({ text: 'x'.repeat(1001) })]) {
+  for (const body of ['{', 'null', '{}', JSON.stringify({ text: 'x'.repeat(1001), mode: 'brain' })]) {
     expect((await realFetch(origin, { ...options(origin), body })).status).toBe(400);
   }
   expect((await realFetch(origin, { ...options(origin), body: 'x'.repeat(9000) })).status).toBe(413);

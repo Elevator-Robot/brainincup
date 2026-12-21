@@ -1,6 +1,6 @@
 # ElevenLabs chat voice
 
-Brain and Game Master speak in **Brain’s voice**. Each new page
+Brain and Game Master use separate configured voices while sharing the same chat controls. Each new page
 starts muted. On desktop, a waveform control in the left command rail toggles
 voice across both modes, with a speaking waveform, state light, and Brain voice flyout.
 Brain himself gives a playful cursor-local squish and springy rebound when poked;
@@ -21,7 +21,7 @@ their late audio from playing and stops subsequent chunks. Failures mute voice
 with a visible error without interfering with text chat. No browser speech-synthesis
 fallback substitutes a different voice. Long replies are narrated in sequential
 chunks, with markdown removed. Completed audio chunks and their timing are reused on replay within the signed-in
-workspace. The bounded in-memory cache keeps up to 48 chunks or 8 MiB of audio,
+workspace, keyed by mode as well as conversation and message. The bounded in-memory cache keeps up to 48 chunks or 8 MiB of audio,
 whichever limit is reached first, and evicts least-recently-used chunks. Clearing
 chat, signing out, changing accounts, or leaving the workspace clears the cache.
 Audio is never saved to browser storage, the service-worker cache, or conversation
@@ -59,9 +59,8 @@ inference calls are required. Timing is included in the existing TTS request.
 
 ### Local testing without AWS
 
-Add `ELEVENLABS_API_KEY=...` and `ELEVENLABS_VOICE_ID=...` to the project's
-Git-ignored `.env` file. The ID selects Brain's provider voice independently of
-its saved label in ElevenLabs. Restart `npm run demo`,
+Add `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_BRAIN`, and `ELEVENLABS_VOICE_ID_GM`
+to the project's Git-ignored `.env` file. Use a different provider voice ID for each mode. Restart `npm run demo`,
 then visit `http://localhost:5173/?testmode=true` and click **Unmute** or **Listen**.
 This generates real speech and consumes ElevenLabs credits, but does not deploy
 or invoke AWS. Keep the key unprefixed: **never** use `VITE_ELEVENLABS_API_KEY`.
@@ -80,11 +79,12 @@ Synthesis shares the same transport as the deployed handler.
   deployment workflow. Never put it in a `VITE_*` variable, Amplify outputs,
   client code, Git, or a chat message. The key needs text-to-speech access;
   voice-list access is not required. Set a provider-side credit limit.
-- Set **`ELEVENLABS_VOICE_ID`** in the backend build environment (copy the desired
-  voice ID from ElevenLabs). This is required: a missing ID fails closed, with no
-  name-based lookup or substitute voice. A voice ID is not an API key; it stays
-  server-configured here. The app always calls the voice Brain, never the
-  creator's name or the provider's saved label.
+- Set **`ELEVENLABS_VOICE_ID_BRAIN`** for Brain and **`ELEVENLABS_VOICE_ID_GM`**
+  for Game Master in the Amplify backend build environment. The old unsuffixed
+  variable is not used. A missing ID disables speech only for that mode; the
+  server never falls back to the other role's voice. IDs stay server-configured.
+- The mutation requires the active mode (`brain` or `game_master`), not a voice ID.
+  Refresh tabs opened before deployment to pick up the new client contract.
 - Deploy the new `chatVoice` function and `generateChatSpeech` AppSync mutation,
   regenerate Amplify outputs, and release the frontend together in **us-east-1**.
   No ElevenLabs account changes, synthesis, or AWS deployment are performed by

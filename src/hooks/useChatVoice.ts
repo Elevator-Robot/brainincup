@@ -3,6 +3,7 @@ import type { Message } from '../components/MessageBubble';
 import { generateChatSpeech } from '../api/chatVoice';
 import { speechChunks, spokenText } from '../utils/chatSpeech';
 import type { SpeechPlayback } from '../chat/speech';
+import type { SpeechMode } from '../../shared/chatSpeech';
 import { createVoiceReplayCache } from '../utils/voiceReplayCache';
 
 type VoiceStatus = 'idle' | 'loading' | 'playing' | 'paused';
@@ -17,7 +18,7 @@ const visibleMessages = (messages: Message[]) => {
 // This is a silent one-sample WAV; no provider call is made to unlock playback.
 const SILENCE = 'data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEARKwAAESsAAABAAgAZGF0YQEAAACA';
 
-export function useChatVoice(conversationId: string | null | undefined, messages: Message[], accountId?: string) {
+export function useChatVoice(conversationId: string | null | undefined, messages: Message[], mode: SpeechMode, accountId?: string) {
   const cache = useMemo(() => accountId ? createVoiceReplayCache() : null, [accountId]);
   useEffect(() => () => cache?.clear(), [cache]);
   // Deliberately session-only: every fresh page starts silent.
@@ -66,13 +67,13 @@ export function useChatVoice(conversationId: string | null | undefined, messages
           signal.throwIfAborted();
           const start = text.indexOf(chunk, offset);
           const key = cache && conversationId
-            ? JSON.stringify([conversationId, message?.messageId ?? null, start, chunk])
+            ? JSON.stringify([mode, conversationId, message?.messageId ?? null, start, chunk])
             : null;
           let clip = key ? cache?.get(key) : undefined;
           if (!clip) {
             setStatus('loading');
             setPlayback({ message, audio, text, offset: start, alignment: null, signal });
-            clip = await generateChatSpeech(chunk, signal);
+            clip = await generateChatSpeech(chunk, mode, signal);
             signal.throwIfAborted();
             if (key) cache?.set(key, clip);
           }
@@ -130,7 +131,7 @@ export function useChatVoice(conversationId: string | null | undefined, messages
         if (!signal.aborted) { setStatus('idle'); setPlayback(null); }
       }
     });
-  }, [cache, conversationId, stop]);
+  }, [cache, conversationId, mode, stop]);
 
   const listen = useCallback((content: string, message?: Message) => {
     stop();
@@ -161,11 +162,12 @@ export function useChatVoice(conversationId: string | null | undefined, messages
   }, [listen, stop]);
 
   useEffect(() => {
+    setError(null);
     seen.current.clear();
     messagesRef.current.forEach((message, index) => { if (readable(message)) seen.current.add(messageKey(message, index)); });
     stop();
     return stop;
-  }, [accountId, conversationId, stop]);
+  }, [accountId, conversationId, mode, stop]);
 
   useEffect(() => {
     // Match MessageList: narration behind a rolling die is not revealed yet.

@@ -245,7 +245,7 @@ const schema = a.schema({
   }),
   ChatSpeech: a.customType({ audio: a.string().required(), contentType: a.string().required(), alignment: a.ref('ChatSpeechAlignment') }),
   generateChatSpeech: a.mutation()
-    .arguments({ text: a.string().required() })
+    .arguments({ text: a.string().required(), mode: a.string().required() })
     .returns(a.ref('ChatSpeech'))
     .authorization(allow => [allow.authenticated()])
     .handler(a.handler.function(chatVoice)),

@@ -1,5 +1,5 @@
 import { dataClient } from './dataClient';
-import { validSpeechAlignment, type SpeechAlignment } from '../../shared/chatSpeech';
+import { validSpeechAlignment, type SpeechAlignment, type SpeechMode } from '../../shared/chatSpeech';
 
 export interface GeneratedSpeech { blob: Blob; alignment: SpeechAlignment | null }
 function decodeSpeech(value: unknown, text: string): GeneratedSpeech {
@@ -10,13 +10,13 @@ function decodeSpeech(value: unknown, text: string): GeneratedSpeech {
   return { blob: new Blob([bytes], { type: 'audio/mpeg' }), alignment: validSpeechAlignment(packet.alignment, text) };
 }
 
-export async function generateChatSpeech(text: string, signal: AbortSignal): Promise<GeneratedSpeech> {
+export async function generateChatSpeech(text: string, mode: SpeechMode, signal: AbortSignal): Promise<GeneratedSpeech> {
   signal.throwIfAborted();
   if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
     const response = await fetch('/__local/chat-voice', {
       method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', 'X-Brain-Voice': 'local' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, mode }),
     });
     if (!response.ok) {
       const result = await response.json().catch(() => ({})) as { error?: string };
@@ -30,7 +30,7 @@ export async function generateChatSpeech(text: string, signal: AbortSignal): Pro
   // Amplify attaches the authenticated user's token. No ElevenLabs key in JS.
   try {
     if (!dataClient.mutations?.generateChatSpeech) throw new Error('Voice needs backend setup.');
-    const request = dataClient.mutations.generateChatSpeech({ text });
+    const request = dataClient.mutations.generateChatSpeech({ text, mode });
     const cancel = () => dataClient.cancel(request, 'Voice muted or conversation changed');
     signal.addEventListener('abort', cancel, { once: true });
     try {
@@ -45,6 +45,6 @@ export async function generateChatSpeech(text: string, signal: AbortSignal): Pro
     }
   } catch {
     signal.throwIfAborted();
-    throw new Error('Brain’s voice is unavailable. Please try again.');
+    throw new Error(`${mode === 'brain' ? 'Brain' : 'Game Master'}’s voice is unavailable. Please try again.`);
   }
 }

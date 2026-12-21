@@ -9,8 +9,8 @@ Apply the product charter and root guidance to both desktop and mobile.
 - Reuse `ChatTranscript`, `MessageBubble`, `MessageActions`, and `ChatComposer`.
   Keep them independent of mode IDs. Use prepared messages, configuration, and
   `renderExtension` for domain controls such as dice.
-- Brain remains the assistant identity and voice in every mode. A role's title
-  describes the experience, not a replacement intelligence.
+- Brain remains the assistant identity in every mode. A role can use its own
+  configured speaking voice without replacing the shared chat or identity.
 - Keep empty transcripts genuinely empty. Only actual assistant messages
   receive narration, annotations, or arrival effects.
 - Preserve selection, keyboard input, focus, scroll position, and Markdown

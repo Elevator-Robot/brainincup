@@ -1,4 +1,9 @@
 /** Public transport contract. Contains timing for spoken prose only. */
+export type SpeechMode = 'brain' | 'game_master';
+export function isSpeechMode(value: unknown): value is SpeechMode {
+  return value === 'brain' || value === 'game_master';
+}
+
 export interface SpeechAlignment {
   characters: string[];
   startTimes: number[];
