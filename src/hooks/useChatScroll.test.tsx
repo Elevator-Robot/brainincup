@@ -4,7 +4,6 @@ import { useChatScroll } from './useChatScroll';
 
 let height = 1000;
 let resize: () => void;
-let reducedMotion = false;
 const disconnect = vi.fn();
 
 function Chat({ conversation = 'one', desktop = true }) {
@@ -16,7 +15,6 @@ function Chat({ conversation = 'one', desktop = true }) {
 beforeEach(() => {
   vi.useFakeTimers();
   height = 1000;
-  reducedMotion = false;
   const positions = new WeakMap<HTMLElement, number>();
   vi.spyOn(HTMLElement.prototype, 'scrollTop', 'get').mockImplementation(function (this: HTMLElement) {
     return Math.min(positions.get(this) ?? 0, Math.max(0, height - 300));
@@ -31,7 +29,6 @@ beforeEach(() => {
     observe() {}
     disconnect = disconnect;
   });
-  vi.stubGlobal('matchMedia', () => ({ get matches() { return reducedMotion; }, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 16));
   vi.stubGlobal('cancelAnimationFrame', window.clearTimeout);
 });
@@ -119,23 +116,21 @@ describe('chat scroll anchoring', () => {
     expect(scroll.scrollTop).toBe(1100);
   });
 
-  it('springs back at the bottom without changing scroll position or unpinning', () => {
-    const { unmount } = render(<Chat />);
+  it.each([
+    { boundary: 'top', top: 0, deltaY: -160 },
+    { boundary: 'bottom', top: 700, deltaY: 160 },
+  ])('keeps the viewport fixed when a wheel scroll reaches the $boundary', ({ top, deltaY }) => {
+    render(<Chat />);
     const scroll = screen.getByTestId('scroll');
-    fireEvent.wheel(scroll, { deltaY: 160 });
+    scroll.scrollTop = top;
+    fireEvent.scroll(scroll);
+    fireEvent.wheel(scroll, { deltaY });
     act(() => vi.advanceTimersByTime(16));
-    expect(parseFloat(scroll.style.translate.split(' ')[1])).toBeLessThan(0);
-    expect(scroll.scrollTop).toBe(700);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(1500));
     expect(scroll.style.translate).toBe('');
-    fireEvent.wheel(scroll, { deltaY: 160 });
-    unmount();
-    expect(vi.getTimerCount()).toBe(0);
-    expect(scroll.style.translate).toBe('');
+    expect(scroll.scrollTop).toBe(top);
   });
 
-  it('supports touch pulls and keyboard scrolling while leaving nested inputs alone', () => {
+  it('keeps the top fixed after touch and keyboard scrolling and leaves nested inputs alone', () => {
     render(<Chat />);
     const scroll = screen.getByTestId('scroll');
     fireEvent.wheel(screen.getByRole('textbox'), { deltaY: -100 });
@@ -146,21 +141,31 @@ describe('chat scroll anchoring', () => {
     fireEvent.touchStart(scroll, { touches: [{ clientX: 30, clientY: 50 }] });
     fireEvent.touchMove(scroll, { touches: [{ clientX: 30, clientY: 150 }] });
     act(() => vi.advanceTimersByTime(16));
-    expect(parseFloat(scroll.style.translate.split(' ')[1])).toBeGreaterThan(0);
+    expect(scroll.style.translate).toBe('');
     expect(scroll.scrollTop).toBe(0);
     fireEvent.touchEnd(scroll);
-    act(() => vi.advanceTimersByTime(1500));
-    expect(scroll.style.translate).toBe('');
     expect(screen.getByRole('button', { name: 'Latest messages' })).toBeInTheDocument();
   });
 
-  it('respects reduced motion and ignores pinch-zoom or horizontal gestures', () => {
+  it('lets a touch gesture move away from the latest message during streaming', () => {
+    render(<Chat />);
+    const scroll = screen.getByTestId('scroll');
+    fireEvent.touchStart(scroll, { touches: [{ clientX: 30, clientY: 50 }] });
+    fireEvent.touchMove(scroll, { touches: [{ clientX: 30, clientY: 70 }] });
+    scroll.scrollTop = 680;
+    fireEvent.scroll(scroll);
+    height = 1200;
+    act(() => { resize(); vi.advanceTimersByTime(16); });
+    expect(scroll.scrollTop).toBe(680);
+    expect(screen.getByRole('button', { name: 'Latest messages' })).toBeInTheDocument();
+  });
+
+  it('ignores pinch-zoom and horizontal gestures', () => {
     render(<Chat />);
     const scroll = screen.getByTestId('scroll');
     fireEvent.wheel(scroll, { deltaY: -100, ctrlKey: true });
     fireEvent.wheel(scroll, { deltaY: -1, deltaX: 100 });
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    reducedMotion = true;
     fireEvent.wheel(scroll, { deltaY: 160 });
     act(() => vi.advanceTimersByTime(100));
     expect(scroll.style.translate).toBe('');

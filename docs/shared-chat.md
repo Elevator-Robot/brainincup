@@ -2,6 +2,8 @@
 
 `ChatTranscript` owns the message viewport, spacing, message list, and pending
 response indicator. Both workspace layouts and the development previews use it.
+Chat scrolls natively inside a fixed viewport, without bounce at either edge.
+New messages stay in view only while the reader is at the bottom.
 `MessageBubble`, `MessageActions`, and `ChatComposer` have no mode IDs or separate
 desktop/mobile presentation branches. Responsive CSS adapts the same markup.
 `.cosmic-chat-surface` fixes common chat tokens so an experience's context-rail

@@ -1,5 +1,4 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { createScrollBounce } from '../utils/scrollBounce';
 
 const BOTTOM_TOLERANCE = 2;
 
@@ -12,14 +11,12 @@ export function useChatScroll(conversationId: string | null, isDesktop: boolean)
   const previousTop = useRef(0);
   const previousConversation = useRef<string | null | undefined>(undefined);
   const readingAnchor = useRef<{ index: number; fraction: number; top: number } | null>(null);
-  const bounceRef = useRef<ReturnType<typeof createScrollBounce> | null>(null);
   const [isAtBottom, setIsAtBottom] = useState(true);
 
   const scrollToLatest = useCallback(() => {
     pinned.current = true;
     scrollingUp.current = false;
     setIsAtBottom(true);
-    bounceRef.current?.reset();
     const scroll = scrollRef.current;
     if (scroll) {
       scroll.scrollTop = scroll.scrollHeight;
@@ -36,8 +33,6 @@ export function useChatScroll(conversationId: string | null, isDesktop: boolean)
     let scrollWidth = scroll.clientWidth;
     let scrollHeight = scroll.clientHeight;
     let touch: { x: number; y: number } | null = null;
-    const bounce = createScrollBounce(scroll);
-    bounceRef.current = bounce;
     const layoutChanged = () => window.innerWidth !== viewportWidth
       || scroll.clientWidth !== scrollWidth || scroll.clientHeight !== scrollHeight;
     const captureReadingAnchor = () => {
@@ -87,28 +82,17 @@ export function useChatScroll(conversationId: string | null, isDesktop: boolean)
       const control = target.closest('textarea, input, select, [contenteditable="true"], .overflow-y-auto, .overflow-auto');
       return control !== null && control !== scroll && scroll.contains(control);
     };
-    const edgePull = (delta: number, hold = false) => {
-      const max = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
-      if (max <= BOTTOM_TOLERANCE) return;
-      if ((delta < 0 && scroll.scrollTop <= 0) || (delta > 0 && max - scroll.scrollTop <= BOTTOM_TOLERANCE)) {
-        bounce.pull(-delta, hold);
-      } else {
-        bounce.release();
-      }
-    };
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX) || isNestedControl(event.target)) return;
-      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroll.clientHeight : 1);
-      if (delta < 0) releasePin();
+      if (event.deltaY < 0) releasePin();
       else scrollingUp.current = false;
-      edgePull(delta);
     };
     const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || isNestedControl(event.target)) { touch = null; bounce.release(); return; }
+      if (event.touches.length !== 1 || isNestedControl(event.target)) { touch = null; return; }
       touch = { x: event.touches[0].clientX, y: event.touches[0].clientY };
     };
     const onTouchMove = (event: TouchEvent) => {
-      if (!touch || event.touches.length !== 1) { touch = null; bounce.release(); return; }
+      if (!touch || event.touches.length !== 1) { touch = null; return; }
       const next = { x: event.touches[0].clientX, y: event.touches[0].clientY };
       const delta = touch.y - next.y;
       const horizontal = touch.x - next.x;
@@ -116,9 +100,8 @@ export function useChatScroll(conversationId: string | null, isDesktop: boolean)
       if (Math.abs(delta) <= Math.abs(horizontal)) return;
       if (delta < 0) releasePin();
       else scrollingUp.current = false;
-      edgePull(delta, true);
     };
-    const onTouchEnd = () => { touch = null; bounce.release(); };
+    const onTouchEnd = () => { touch = null; };
     const onKeyDown = (event: KeyboardEvent) => {
       if (isNestedControl(event.target) || event.altKey || event.metaKey) return;
       if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)) releasePin();
@@ -168,8 +151,6 @@ export function useChatScroll(conversationId: string | null, isDesktop: boolean)
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
-      bounce.destroy();
-      bounceRef.current = null;
       scroll.removeEventListener('scroll', onScroll);
       scroll.removeEventListener('wheel', onWheel);
       scroll.removeEventListener('touchstart', onTouchStart);
