@@ -252,3 +252,84 @@ it('cancels playback and isolates cached audio when the same conversation change
   expect(generate).toHaveBeenCalledTimes(2);
   expect(vi.mocked(URL.createObjectURL).mock.calls).toEqual([[brain.blob], [gm.blob], [brain.blob]]);
 });
+
+
+it('holds only new automatically narrated replies from their first streamed token through queued playback', async () => {
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'),
+    { initialProps: { messages: [] as Message[] } });
+  act(() => result.current.toggle());
+  const first = reply('Hello there.', { messageId: 'first' });
+  rerender({ messages: [{ ...first, content: 'Hello', isTyping: true }] });
+  expect(result.current.pendingSpeech.has('first')).toBe(true);
+  expect(generate).not.toHaveBeenCalled();
+  rerender({ messages: [first] });
+  await waitFor(() => expect(result.current.status).toBe('playing'));
+  expect(result.current.playback?.messageKey).toBe('first');
+  const second = reply('Another thought.', { messageId: 'second' });
+  rerender({ messages: [first, second] });
+  expect([...result.current.pendingSpeech]).toEqual(['first', 'second']);
+  expect(generate).toHaveBeenCalledTimes(1);
+  act(() => FakeAudio.instances[0].dispatchEvent(new Event('ended')));
+  await waitFor(() => expect(result.current.playback?.messageKey).toBe('second'));
+  expect([...result.current.pendingSpeech]).toEqual(['second']);
+  act(() => result.current.stop());
+  expect(result.current.pendingSpeech.size).toBe(0);
+});
+
+it('never hides hydrated or already-arriving muted text when voice is turned on', async () => {
+  const history = reply('Existing history.', { messageId: 'history', populateOnMount: false });
+  const current = reply('Still arriving.', { messageId: 'current', isTyping: true });
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'),
+    { initialProps: { messages: [history] as Message[] } });
+  rerender({ messages: [history, current] });
+  act(() => result.current.toggle());
+  await waitFor(() => expect(result.current.status).toBe('playing'));
+  rerender({ messages: [history, { ...current, isTyping: false }] });
+  expect(result.current.pendingSpeech.size).toBe(0);
+  act(() => result.current.stop());
+});
+
+it('releases held text when a stream fails or a voice request fails', async () => {
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'),
+    { initialProps: { messages: [] as Message[] } });
+  act(() => result.current.toggle());
+  const broken = reply('Partial response', { messageId: 'broken', isTyping: true });
+  rerender({ messages: [broken] });
+  expect(result.current.pendingSpeech.has('broken')).toBe(true);
+  rerender({ messages: [{ ...broken, isTyping: false, streamError: 'Interrupted' }] });
+  expect(result.current.pendingSpeech.size).toBe(0);
+  generate.mockRejectedValueOnce(new Error('Provider unavailable'));
+  rerender({ messages: [{ ...broken, isTyping: false, streamError: 'Interrupted' }, reply('Next', { messageId: 'next' })] });
+  await waitFor(() => expect(result.current.error).toBe('Provider unavailable'));
+  expect(result.current.pendingSpeech.size).toBe(0);
+  expect(result.current.enabled).toBe(false);
+});
+
+it('releases streaming and queued text on mute without hiding it again after unmute', () => {
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('brain', messages, 'brain'),
+    { initialProps: { messages: [] as Message[] } });
+  act(() => result.current.toggle());
+  const streaming = reply('Partial', { messageId: 'streaming', isTyping: true });
+  rerender({ messages: [streaming] });
+  expect(result.current.pendingSpeech.has('streaming')).toBe(true);
+  act(() => result.current.toggle());
+  expect(result.current.pendingSpeech.size).toBe(0);
+  act(() => result.current.toggle());
+  rerender({ messages: [{ ...streaming, content: 'Partial additional text' }] });
+  expect(result.current.pendingSpeech.size).toBe(0);
+});
+
+it('does not hold or synthesize unrevealed dice narration or hidden system messages', async () => {
+  const { result, rerender } = renderHook(({ messages }) => useChatVoice('gm', messages, 'game_master'),
+    { initialProps: { messages: [] as Message[] } });
+  act(() => result.current.toggle());
+  const die = reply('', { messageId: 'roll', diceRoll: { requestId: 'roll', statName: 'dexterity', phase: 'rolling' } });
+  const narration = reply('You land safely.', { messageId: 'narration' });
+  const hidden = reply('[SYSTEM: internal marker]', { messageId: 'internal' });
+  rerender({ messages: [hidden, die, narration] });
+  expect(result.current.pendingSpeech.size).toBe(0);
+  expect(generate).not.toHaveBeenCalled();
+  rerender({ messages: [hidden, { ...die, diceRoll: { ...die.diceRoll!, phase: 'submitted' } }, narration] });
+  expect(result.current.pendingSpeech.has('narration')).toBe(true);
+  await waitFor(() => expect(generate).toHaveBeenCalledExactlyOnceWith('You land safely.', 'game_master', expect.any(AbortSignal)));
+});
