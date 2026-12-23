@@ -36,12 +36,23 @@ must match the exact synthesized chunk with finite, ordered timestamps; missing
 or mismatched/normalized-only timing falls back to audio-only playback, never
 estimated typewriter synchronization.
 
-The shared message renderer keeps the full reply readable during voice playback
-and highlights the sentence containing the current spoken character. It reads
-`HTMLAudioElement.currentTime`, not wall-clock animation time. Chunk offsets,
-pauses, buffering, seeks, playback-rate changes, visibility changes, cancellation,
-and end-of-audio are handled explicitly. Muted replies retain normal text reveal;
-Listen-once synchronization never changes the automatic mute preference.
+Fresh replies arriving while automatically unmuted wait for synchronized speech.
+Once a completed reply is synthesized, the shared renderer reveals whole words
+at their original provider timestamps using `HTMLAudioElement.currentTime`.
+Punctuation stays with the word and formatted Markdown is rendered as Markdown,
+not cut through syntax. The reveal freezes during a pause or buffer stall, keeps
+already-spoken words during chunk preparation, and catches up to the audio clock
+after a hidden tab or seek. It never rewinds already-visible text.
+
+The complete authoritative reply remains available for copy and persistence.
+Muting, stopping, playback/provider failures, missing timing, and reduced motion
+release the full text; Markdown that cannot be mapped exactly to spoken prose
+(such as omitted code blocks) also stays readable. No guessed timing is used.
+Muted replies keep the normal typewriter reveal. Unmute or Listen on a reply
+already on screen retains the full text and existing sentence highlighting.
+Queued automatic narration never reveals a later reply ahead of its own speech.
+This changes the presentation only: synthesis still starts after the text stream
+completes, and no extra provider requests or backend changes are required.
 
 Native CSS Highlights paint a DOM Range across Markdown nodes without rewriting
 text, changing the user's Selection, moving focus, or forcing scrolling. Older
@@ -117,3 +128,4 @@ With configured credentials in an authorized deployed environment, verify:
 3. Listen reads older replies, without replaying the rest of history.
 4. Mute during preparation/playback, switch chats, and clear chat: no late playback.
 5. Check mobile Safari/Chromium autoplay behavior and keyboard tooltip/focus access.
+6. With voice enabled before sending, verify fresh prose appears at spoken word boundaries, pauses with audio, and is immediately readable after mute. Check formatted prose and a long, multi-chunk reply.

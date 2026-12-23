@@ -9,28 +9,30 @@ interface MessageListProps {
   renderExtension?: RenderMessageExtension;
   onListen?: (content: string, message?: Message) => void;
   playback?: SpeechPlayback | null;
+  pendingSpeech?: ReadonlySet<string | number>;
 }
 
-interface MessageItemProps extends Omit<MessageListProps, 'messages'> {
+interface MessageItemProps extends Omit<MessageListProps, 'messages' | 'pendingSpeech'> {
   message: Message;
+  awaitingSpeech?: boolean;
   messageKey: string | number;
   expanded: boolean;
   onToggle: (key: string | number) => void;
 }
 
-const MessageItem = memo(function MessageItem({ message, messageKey, expanded, onToggle, renderExtension, onListen, playback }: MessageItemProps) {
+const MessageItem = memo(function MessageItem({ message, messageKey, expanded, onToggle, renderExtension, onListen, playback, awaitingSpeech }: MessageItemProps) {
   const toggle = useCallback(() => onToggle(messageKey), [messageKey, onToggle]);
   const listen = useCallback((content: string) => onListen?.(content, message), [onListen, message]);
-  const speaking = playback?.message === message || (message.messageId && playback?.message?.messageId === message.messageId);
+  const speaking = playback?.messageKey === messageKey || playback?.message === message || (message.messageId && playback?.message?.messageId === message.messageId);
   const extension = renderExtension?.(message);
   if (extension !== undefined) return <>{extension}</>;
   return <div>
-    <MessageBubble message={message} expanded={expanded} onToggleExpanded={toggle} speech={speaking ? playback ?? undefined : undefined} />
+    <MessageBubble message={message} expanded={expanded} onToggleExpanded={toggle} speech={speaking ? playback ?? undefined : undefined} awaitingSpeech={awaitingSpeech} />
     {message.role === 'assistant' && message.content.trim() && !message.isTyping && !message.streamError && <MessageActions content={message.content} onListen={onListen ? listen : undefined} />}
   </div>;
 });
 
-export default memo(function MessageList({ messages, ...props }: MessageListProps) {
+export default memo(function MessageList({ messages, pendingSpeech, ...props }: MessageListProps) {
   const [expandedKey, setExpandedKey] = useState<string | number | null>(null);
   const toggle = useCallback((key: string | number) => setExpandedKey(current => current === key ? null : key), []);
   useEffect(() => {
@@ -42,6 +44,6 @@ export default memo(function MessageList({ messages, ...props }: MessageListProp
   return messages.map((message, index) => {
     if (message.content?.startsWith('[SYSTEM:')) return null;
     const key = message.messageId ?? index;
-    return <MessageItem key={key} messageKey={key} message={message} expanded={expandedKey === key} onToggle={toggle} {...props} />;
+    return <MessageItem key={key} messageKey={key} message={message} expanded={expandedKey === key} onToggle={toggle} awaitingSpeech={pendingSpeech?.has(key)} {...props} />;
   });
 });

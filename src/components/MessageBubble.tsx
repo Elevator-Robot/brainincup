@@ -1,10 +1,12 @@
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import type { ChatDiceRoll } from '../utils/diceRolls';
 import { useTypewriterText } from '../hooks/useTypewriterText';
 import { useSpeechHighlight } from '../hooks/useSpeechHighlight';
+import { useSpeechReveal } from '../hooks/useSpeechReveal';
+import { revealSpokenMarkdown } from '../utils/speechReveal';
 import type { SpeechPlayback } from '../chat/speech';
 
 export interface ToolCallRecord {
@@ -43,6 +45,7 @@ interface MessageBubbleProps {
   onToggleExpanded: () => void;
   containerRef?: (el: HTMLDivElement | null) => void;
   speech?: SpeechPlayback;
+  awaitingSpeech?: boolean;
 }
 
 // Stable renderers preserve DOM nodes (and text selection) as streaming grows.
@@ -79,21 +82,27 @@ const markdownComponents = {
   hr: () => <hr className="border-brand-surface-border/50 my-0.5" />,
 };
 const remarkPlugins = [remarkGfm, remarkBreaks];
-const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
-  return <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>{content}</ReactMarkdown>;
+const MarkdownContent = memo(function MarkdownContent({ content, speechText, offset }: { content: string; speechText?: string; offset: number | null }) {
+  const rehypePlugins = useMemo(() => speechText !== undefined && offset !== null
+    ? [[revealSpokenMarkdown, { text: speechText, offset }] as [typeof revealSpokenMarkdown, { text: string; offset: number }]]
+    : [], [speechText, offset]);
+  return <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>{content}</ReactMarkdown>;
 });
 
 /** One shared, memoized chat bubble for desktop and mobile. */
 export const MessageBubble = memo(function MessageBubble({
-  message, expanded, onToggleExpanded, containerRef, speech,
+  message, expanded, onToggleExpanded, containerRef, speech, awaitingSpeech = false,
 }: MessageBubbleProps) {
   const { role } = message;
-  const visibleContent = useTypewriterText(
+  const typedContent = useTypewriterText(
     message.content,
-    role === 'assistant' && Boolean(message.populateOnMount || message.isTyping) && !speech,
+    role === 'assistant' && Boolean(message.populateOnMount || message.isTyping) && !speech && !awaitingSpeech,
   );
+  const visibleContent = awaitingSpeech || speech ? message.content : typedContent;
+  const offset = useSpeechReveal(awaitingSpeech, speech);
+  const waitingForSpeech = offset === 0;
   const proseRef = useRef<HTMLDivElement>(null);
-  useSpeechHighlight(proseRef, speech, visibleContent);
+  useSpeechHighlight(proseRef, offset === null ? speech : undefined, visibleContent);
   const [populating, setPopulating] = useState(() => Boolean(message.populateOnMount && message.content));
   const previousContent = useRef(message.content);
   useEffect(() => {
@@ -151,8 +160,8 @@ export const MessageBubble = memo(function MessageBubble({
               aria-expanded={hasInsights ? expanded : undefined}
               aria-controls={hasInsights ? insightsId : undefined}
               aria-describedby={hasInsights ? hintId : undefined}
-              aria-busy={visibleContent !== message.content}
-              data-chat-arrival={role === 'assistant' && (message.populateOnMount || message.isTyping) ? '' : undefined}
+              aria-busy={offset !== null || visibleContent !== message.content}
+              data-chat-arrival={role === 'assistant' && !awaitingSpeech && (message.populateOnMount || message.isTyping) ? '' : undefined}
               onPointerDown={hasInsights ? event => {
                 const box = event.currentTarget.getBoundingClientRect();
                 event.currentTarget.style.setProperty('--message-contact-x', `${event.clientX - box.left}px`);
@@ -170,7 +179,9 @@ export const MessageBubble = memo(function MessageBubble({
                 onToggleExpanded();
               } : undefined}
             >
-              <MarkdownContent content={visibleContent} />
+              {waitingForSpeech
+                ? <span role="status" className="text-brand-text-muted text-xs">{message.isTyping ? 'Brain is thinking…' : 'Preparing voice…'}</span>
+                : <MarkdownContent content={visibleContent} speechText={speech?.text} offset={offset} />}
             </div>
             {hasInsights && <span id={hintId} className="sr-only">Activate this message to {expanded ? 'hide' : 'reveal'} its thoughts.</span>}
           </div>

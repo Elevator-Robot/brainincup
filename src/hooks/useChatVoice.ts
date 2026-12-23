@@ -7,8 +7,9 @@ import type { SpeechMode } from '../../shared/chatSpeech';
 import { createVoiceReplayCache } from '../utils/voiceReplayCache';
 
 type VoiceStatus = 'idle' | 'loading' | 'playing' | 'paused';
+const arrivalKey = (message: Message, index: number) => message.messageId ?? index;
 const messageKey = (message: Message, index: number) => message.messageId ?? `${index}:${message.content}`;
-const readable = (message: Message) => message.role === 'assistant' && !message.isTyping && !message.streamError && !message.diceRoll && Boolean(message.content.trim());
+const readable = (message: Message) => message.role === 'assistant' && !message.content.startsWith('[SYSTEM:') && !message.isTyping && !message.streamError && !message.diceRoll && Boolean(message.content.trim());
 const visibleMessages = (messages: Message[]) => {
   const rollingIndex = messages.findIndex(message => message.diceRoll?.phase === 'rolling');
   return rollingIndex < 0 ? messages : messages.slice(0, rollingIndex + 1);
@@ -25,6 +26,8 @@ export function useChatVoice(conversationId: string | null | undefined, messages
   const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState<VoiceStatus>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [pendingSpeech, setPendingSpeech] = useState<ReadonlySet<string | number>>(() => new Set());
+  const arrivals = useRef(new Set<string | number>());
   const [playback, setPlayback] = useState<SpeechPlayback | null>(null);
   const enabledRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -45,6 +48,7 @@ export function useChatVoice(conversationId: string | null | undefined, messages
     currentUrl.current = undefined;
     setStatus('idle');
     setPlayback(null);
+    setPendingSpeech(previous => previous.size ? new Set() : previous);
   }, []);
 
   const clear = useCallback(() => {
@@ -52,7 +56,7 @@ export function useChatVoice(conversationId: string | null | undefined, messages
     cache?.clear();
   }, [cache, stop]);
 
-  const enqueue = useCallback((content: string, explicitListen = false, message?: Message) => {
+  const enqueue = useCallback((content: string, explicitListen = false, message?: Message, pendingKey?: string | number) => {
     if (!enabledRef.current && !explicitListen) return;
     const text = spokenText(content);
     if (!text) return;
@@ -72,12 +76,12 @@ export function useChatVoice(conversationId: string | null | undefined, messages
           let clip = key ? cache?.get(key) : undefined;
           if (!clip) {
             setStatus('loading');
-            setPlayback({ message, audio, text, offset: start, alignment: null, signal });
+            setPlayback({ message, audio, text, offset: start, alignment: null, messageKey: pendingKey, preparing: true, signal });
             clip = await generateChatSpeech(chunk, mode, signal);
             signal.throwIfAborted();
             if (key) cache?.set(key, clip);
           }
-          setPlayback({ message, audio, text, offset: start, alignment: clip.alignment, signal });
+          setPlayback({ message, audio, text, offset: start, alignment: clip.alignment, messageKey: pendingKey, signal });
           const url = URL.createObjectURL(clip.blob);
           currentUrl.current = url;
           try {
@@ -128,7 +132,12 @@ export function useChatVoice(conversationId: string | null | undefined, messages
           stop();
         }
       } finally {
-        if (!signal.aborted) { setStatus('idle'); setPlayback(null); }
+        if (!signal.aborted) {
+          setStatus('idle'); setPlayback(null);
+          if (pendingKey !== undefined) setPendingSpeech(previous => {
+            const next = new Set(previous); next.delete(pendingKey); return next;
+          });
+        }
       }
     });
   }, [cache, conversationId, mode, stop]);
@@ -164,7 +173,11 @@ export function useChatVoice(conversationId: string | null | undefined, messages
   useEffect(() => {
     setError(null);
     seen.current.clear();
-    messagesRef.current.forEach((message, index) => { if (readable(message)) seen.current.add(messageKey(message, index)); });
+    arrivals.current.clear();
+    messagesRef.current.forEach((message, index) => {
+      if (readable(message)) seen.current.add(messageKey(message, index));
+      arrivals.current.add(arrivalKey(message, index));
+    });
     stop();
     return stop;
   }, [accountId, conversationId, mode, stop]);
@@ -172,15 +185,40 @@ export function useChatVoice(conversationId: string | null | undefined, messages
   useEffect(() => {
     // Match MessageList: narration behind a rolling die is not revealed yet.
     const visible = visibleMessages(messages);
+    const fresh: Array<string | number> = [];
+    const release: Array<string | number> = [];
+    const visibleKeys = new Set(visible.map(arrivalKey));
+    for (const key of arrivals.current) if (!visibleKeys.has(key)) arrivals.current.delete(key);
     visible.forEach((message, index) => {
-      if (!readable(message)) return;
+      const arrival = arrivalKey(message, index);
+      if (!arrivals.current.has(arrival)) {
+        arrivals.current.add(arrival);
+        // Only hold new replies that arrived with automatic voice on. A
+        // later unmute/Listen must never hide text already on screen.
+        if (enabledRef.current && message.role === 'assistant'
+          && message.populateOnMount && !message.diceRoll && !message.streamError
+          && !message.content.startsWith('[SYSTEM:') && !seen.current.has(messageKey(message, index))
+          && (message.isTyping || spokenText(message.content))) fresh.push(arrival);
+      }
+      if (!readable(message)) {
+        if (!message.isTyping || message.streamError) release.push(arrival);
+        return;
+      }
       const key = messageKey(message, index);
       if (seen.current.has(key)) return;
       seen.current.add(key);
+      if (!spokenText(message.content)) { release.push(arrival); return; }
       // Hydrated history is never automatically narrated.
-      if (message.populateOnMount && enabledRef.current) enqueue(message.content, false, message);
+      if (message.populateOnMount && enabledRef.current) enqueue(message.content, false, message, arrival);
+    });
+    setPendingSpeech(previous => {
+      const next = new Set(previous);
+      fresh.forEach(key => next.add(key));
+      release.forEach(key => next.delete(key));
+      for (const key of next) if (!visibleKeys.has(key)) next.delete(key);
+      return next.size === previous.size && [...next].every(key => previous.has(key)) ? previous : next;
     });
   }, [messages, enqueue]);
 
-  return { enabled, status, error, playback, toggle, listen, stop, clear };
+  return { enabled, status, error, playback, pendingSpeech, toggle, listen, stop, clear };
 }
